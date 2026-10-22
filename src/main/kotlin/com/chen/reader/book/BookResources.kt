@@ -12,6 +12,7 @@ import java.nio.file.Path
 import java.util.LinkedHashMap
 import java.util.zip.ZipFile
 import javax.imageio.ImageIO
+import javax.imageio.stream.MemoryCacheImageInputStream
 
 internal const val SVG_MIME = "image/svg+xml"
 
@@ -170,7 +171,7 @@ class EpubResources(
             ?.takeIf { it.width >= effectiveWidth }
             ?.let { return it }
 
-        val decoded = decodeEntry(entry) ?: return null
+        val decoded = decodeEntry(entry, targetWidth) ?: return null
         val scaled = if (decoded.width > targetWidth) {
             scaleToWidth(decoded, targetWidth)
         } else {
@@ -188,7 +189,7 @@ class EpubResources(
 
         // 小图缓存里如果已经是原图尺寸，直接复用，省一次解码。
         synchronized(lock) { cache[resourceId] }
-            ?.takeIf { entry.width <= 0 || it.width >= entry.width }
+            ?.takeIf { entry.width > 0 && it.width >= entry.width }
             ?.let { return it }
 
         val decoded = decodeEntry(entry) ?: return null
@@ -203,9 +204,9 @@ class EpubResources(
         return decoded
     }
 
-    private fun decodeEntry(entry: EpubResourceEntry): BufferedImage? {
+    private fun decodeEntry(entry: EpubResourceEntry, targetWidth: Int = 0): BufferedImage? {
         val bytes = readZipEntry(entry.zipPath) ?: return null
-        return runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull()
+        return decodeRasterImage(bytes, targetWidth)
     }
 
     override fun bytes(resourceId: String): ByteArray? {
@@ -304,6 +305,26 @@ class EpubResources(
             mime.equals("image/webp", ignoreCase = true)
     }
 }
+
+/** Subsample before allocating the bitmap. Full-resolution lightbox requests keep targetWidth = 0. */
+internal fun decodeRasterImage(bytes: ByteArray, targetWidth: Int = 0): BufferedImage? = runCatching {
+    MemoryCacheImageInputStream(ByteArrayInputStream(bytes)).use { input ->
+        val readers = ImageIO.getImageReaders(input)
+        if (!readers.hasNext()) return@use null
+        val reader = readers.next()
+        try {
+            reader.input = input
+            val parameters = reader.defaultReadParam
+            if (targetWidth > 0) {
+                val sample = (reader.getWidth(0) / targetWidth).coerceAtLeast(1)
+                parameters.setSourceSubsampling(sample, sample, 0, 0)
+            }
+            reader.read(0, parameters)
+        } finally {
+            reader.dispose()
+        }
+    }
+}.getOrNull()
 
 /**
  * 只读文件头部探测光栅图的内建宽高，**不解码、不分配 BufferedImage**。

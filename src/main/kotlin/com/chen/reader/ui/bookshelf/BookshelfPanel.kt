@@ -51,7 +51,7 @@ class BookshelfPanel(private val project: Project) : JPanel(BorderLayout()), Dis
     private val favoriteRenderer = BookCard()
 
     private val emptyLabel = JLabel("还没有阅读记录，打开一本 TXT / EPUB 后会出现在这里。", SwingConstants.CENTER)
-    private val favoriteHint = JLabel("还没有收藏的书籍 —— 把鼠标移到卡片上，点右上角的 ☆ 即可收藏。")
+    private val favoriteHint = JLabel("还没有收藏的书籍，把鼠标移到卡片上，点底部的 ☆ 即可收藏。")
     private val usageHint = JLabel("点击卡片继续阅读　·　☆ / ★ 收藏或取消收藏　·　✕ 从书架移除")
     private val recentHeader = sectionHeader("最近阅读")
     private val favoriteHeader = sectionHeader("我的收藏")
@@ -168,19 +168,17 @@ class BookshelfPanel(private val project: Project) : JPanel(BorderLayout()), Dis
     /**
      * 封面是**渐进式**填充：这里只提交请求（最多 [MAX_COVER_REQUESTS] 条），
      * 真正解码在 `BookCoverLoader` 的单线程后台队列里，完成后 `invokeLater` 回来 repaint。
-     * EDT 上只做 `Files.exists` 这一次 `stat`。
+     * 文件存在性检查也由加载器在后台完成。
      */
     private fun requestMissingCovers(entries: List<ShelfEntry>) {
-        entries.take(MAX_COVER_REQUESTS).forEach { entry ->
+        entries.distinctBy { it.pathKey }.take(MAX_COVER_REQUESTS).forEach { entry ->
             if (entry.format != "epub") {
                 return@forEach
             }
             if (coverLoader.isKnown(entry.pathKey)) {
                 return@forEach
             }
-            if (runCatching { Path.of(entry.path).exists() }.getOrDefault(false)) {
-                coverLoader.request(entry) { result -> onCoverReady(result) }
-            }
+            coverLoader.request(entry) { result -> onCoverReady(result) }
         }
     }
 
@@ -214,7 +212,7 @@ class BookshelfPanel(private val project: Project) : JPanel(BorderLayout()), Dis
         list.addMouseMotionListener(object : MouseMotionAdapter() {
             override fun mouseMoved(event: MouseEvent) {
                 val spot = spotAt(list, event.point)
-                val index = list.locationToIndex(event.point)
+                val index = list.cellIndexAt(event.point)
                 if (renderer.hoverIndex != index || renderer.hoverSpot != spot) {
                     renderer.hoverIndex = index
                     renderer.hoverSpot = spot
@@ -231,7 +229,7 @@ class BookshelfPanel(private val project: Project) : JPanel(BorderLayout()), Dis
 
     /** 行内坐标 → 热区编号。★ / ✕ 不是真按钮，全靠这里分派。 */
     private fun spotAt(list: ShelfList, point: Point): Int {
-        val index = list.locationToIndex(point)
+        val index = list.cellIndexAt(point)
         if (index < 0) {
             return SPOT_NONE
         }
@@ -245,7 +243,7 @@ class BookshelfPanel(private val project: Project) : JPanel(BorderLayout()), Dis
     }
 
     private fun dispatchClick(list: ShelfList, event: MouseEvent) {
-        val index = list.locationToIndex(event.point)
+        val index = list.cellIndexAt(event.point)
         if (index < 0 || index >= list.model.size) {
             return
         }
@@ -368,7 +366,7 @@ class BookshelfPanel(private val project: Project) : JPanel(BorderLayout()), Dis
             Dimension(Int.MAX_VALUE, getPreferredSize().height)
 
         override fun getToolTipText(event: MouseEvent): String? {
-            val index = locationToIndex(event.point)
+            val index = cellIndexAt(event.point)
             if (index < 0 || index >= model.size) {
                 return null
             }

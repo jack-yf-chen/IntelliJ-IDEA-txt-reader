@@ -57,7 +57,7 @@ import javax.swing.UIManager
  * resize → 恢复 → 写回持久化回路，重演 0.3.2「阅读记忆被覆盖」那个坑。
  */
 internal class VirtualReaderPane : JComponent(), Scrollable {
-    private val imageLock = Any()
+    private val imageCache = ImageDecodeCache()
 
     private var book: Book? = null
     private var elements: List<LayoutElement> = emptyList()
@@ -79,12 +79,6 @@ internal class VirtualReaderPane : JComponent(), Scrollable {
     private var descent = JBUI.scale(6)
     private var selectionStart: Int? = null
     private var selectionEnd: Int? = null
-
-    /** 已解码的位图；值为 null 表示"解码过但失败"，避免反复重试 */
-    private val decodedImages = LinkedHashMap<String, BufferedImage?>()
-
-    /** 正在后台解码的 resourceId，防止同一张图并发重复解码 */
-    private val decoding = HashSet<String>()
 
     /**
      * 热区点击回调。交给 `ReaderPanel` 去弹层，本组件只负责命中判定。
@@ -112,10 +106,7 @@ internal class VirtualReaderPane : JComponent(), Scrollable {
     }
 
     fun setBook(book: Book) {
-        synchronized(imageLock) {
-            decodedImages.clear()
-            decoding.clear()
-        }
+        imageCache.reset()
         this.book = book
         clearSelection()
         rebuildLayout()
@@ -137,9 +128,7 @@ internal class VirtualReaderPane : JComponent(), Scrollable {
         // 主题切换必须**立刻**生效，所以强调色在这里重算而不是构造时算一次。
         this.footnoteAccentColor = resolveAccentColor(background)
         // 字号/行距变了，解码出来的位图尺寸不再匹配，直接丢弃等下次重解。
-        synchronized(imageLock) {
-            decodedImages.clear()
-        }
+        imageCache.reset()
         rebuildLayout()
     }
 
@@ -582,13 +571,15 @@ internal class VirtualReaderPane : JComponent(), Scrollable {
         g.color = placeholderBorderColor()
         g.drawRect(boxX, boxY, boxW, boxH)
 
-        val decoded = decodedImage(element.resourceId)
+        val originalWidth = book?.resources?.meta(element.resourceId)?.intrinsicWidth ?: 0
+        val targetWidth = if (originalWidth > 0) minOf(element.targetWidth, originalWidth) else element.targetWidth
+        val decoded = imageCache.image(element.resourceId, targetWidth)
         if (decoded != null) {
             drawScaledImage(g, decoded, boxX, boxY, boxW, boxH)
             return
         }
 
-        requestImageDecode(element.resourceId, element.targetWidth)
+        requestImageDecode(element.resourceId, targetWidth)
         g.color = foregroundColor
         val label = element.alt.takeIf { it.isNotBlank() } ?: element.placeholder
         val metrics = g.fontMetrics
@@ -625,12 +616,8 @@ internal class VirtualReaderPane : JComponent(), Scrollable {
         )
     }
 
-    private fun decodedImage(resourceId: String): BufferedImage? {
-        return synchronized(imageLock) { decodedImages[resourceId] }
-    }
-
     /** 已解码的位图（可能为 null）。灯箱首屏直接复用它，避免重复解码。 */
-    fun decodedImageFor(resourceId: String): BufferedImage? = decodedImage(resourceId)
+    fun decodedImageFor(resourceId: String): BufferedImage? = imageCache.image(resourceId)
 
     /**
      * 后台解码 + **只 repaint**（§8 红线）。
@@ -641,43 +628,22 @@ internal class VirtualReaderPane : JComponent(), Scrollable {
      */
     private fun requestImageDecode(resourceId: String, targetWidth: Int) {
         val resources = book?.resources ?: return
-        val alreadyRequested = synchronized(imageLock) {
-            decodedImages.containsKey(resourceId) || !decoding.add(resourceId)
-        }
-        if (alreadyRequested) {
-            return
-        }
+        val request = imageCache.begin(resourceId, targetWidth) ?: return
 
         val application = ApplicationManager.getApplication()
         application.executeOnPooledThread {
             val image = try {
                 resources.rasterize(resourceId, targetWidth)
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 null
             }
-            synchronized(imageLock) {
-                decoding.remove(resourceId)
-                decodedImages[resourceId] = image
-                trimImageCacheLocked()
-            }
+            if (!imageCache.complete(request, image)) return@executeOnPooledThread
             // 红线：解码完成后**只 repaint**，绝不 rebuildLayout / revalidate。
             application.invokeLater {
                 if (isShowing) {
                     repaint()
                 }
             }
-        }
-    }
-
-    /** 缓存条目数封顶，避免长篇书滚动后堆住几十张位图。 */
-    private fun trimImageCacheLocked() {
-        if (decodedImages.size <= MAX_CACHED_IMAGES) {
-            return
-        }
-        val iterator = decodedImages.entries.iterator()
-        while (iterator.hasNext() && decodedImages.size > MAX_CACHED_IMAGES) {
-            iterator.next()
-            iterator.remove()
         }
     }
 
@@ -1140,9 +1106,6 @@ internal class VirtualReaderPane : JComponent(), Scrollable {
 
         /** 占位框内文字的最小边距（缩放单位） */
         const val PLACEHOLDER_PADDING = 6
-
-        /** 本组件缓存的已解码位图上限 */
-        const val MAX_CACHED_IMAGES = 32
 
         /**
          * 标题行的 markdown 前缀：`#` / `##` / `##` 后面紧跟空白（或到行尾）。
