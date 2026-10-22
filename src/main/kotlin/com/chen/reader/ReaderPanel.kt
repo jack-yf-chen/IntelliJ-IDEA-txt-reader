@@ -883,7 +883,7 @@ class ReaderPanel(private val project: Project) : JPanel(BorderLayout()) {
         val index = stateService.state.chapterIndex
 
         previousButton.isEnabled = hasBook && index > 0
-        nextButton.isEnabled = hasBook && index < book.chapters.lastIndex
+        nextButton.isEnabled = book != null && index < book.chapters.lastIndex
         chapterSelector.isEnabled = hasBook
         smallerButton.isEnabled = true
         largerButton.isEnabled = true

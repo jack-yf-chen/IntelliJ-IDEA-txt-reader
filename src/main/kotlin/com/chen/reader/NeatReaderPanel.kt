@@ -490,7 +490,7 @@ class NeatReaderPanel(project: Project) : JPanel(BorderLayout()), Disposable {
             jsQuery?.inject(PROBE_FUNCTION_NAME)?.let { append(it).append('\n') }
             append(SINGLE_WINDOW_SCRIPT)
         }
-        jcefBrowser.runJavaScript(script, url, 0)
+        jcefBrowser.cefBrowser.executeJavaScript(script, url, 0)
         scheduleInjectionProbe(jcefBrowser, url)
     }
 
@@ -509,7 +509,7 @@ class NeatReaderPanel(project: Project) : JPanel(BorderLayout()), Disposable {
             injectProbeTimer?.stop()
             injectProbeTimer = Timer(INJECT_VERIFY_DELAY_MS) {
                 if (!disposed) {
-                    jcefBrowser.runJavaScript(INJECT_PROBE_SCRIPT, url, 0)
+                    jcefBrowser.cefBrowser.executeJavaScript(INJECT_PROBE_SCRIPT, url, 0)
                 }
             }.apply {
                 isRepeats = false
@@ -541,7 +541,7 @@ class NeatReaderPanel(project: Project) : JPanel(BorderLayout()), Disposable {
             return
         }
         val url = effectiveUrl(jcefBrowser.cefBrowser.url) ?: return
-        jcefBrowser.runJavaScript(PAGE_METRICS_PROBE_SCRIPT, url, 0)
+        jcefBrowser.cefBrowser.executeJavaScript(PAGE_METRICS_PROBE_SCRIPT, url, 0)
     }
 
     private fun effectiveUrl(url: String?): String? {
