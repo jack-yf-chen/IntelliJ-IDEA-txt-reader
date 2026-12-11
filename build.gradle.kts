@@ -1,14 +1,14 @@
 plugins {
     id("java")
-    id("org.jetbrains.kotlin.jvm") version "2.2.20"
+    id("org.jetbrains.kotlin.jvm") version "2.4.10"
     id("org.jetbrains.intellij.platform")
 }
 
 group = "com.chen.reader"
-version = "0.11.6"
+version = "0.11.7"
 
 kotlin {
-    jvmToolchain(21)
+    jvmToolchain(25)
 
     sourceSets {
         main {
@@ -19,7 +19,8 @@ kotlin {
 
 dependencies {
     intellijPlatform {
-        intellijIdea("2026.1.3")
+        intellijIdea("2026.3.1")
+        bundledPlugin("com.intellij.modules.jcef")
     }
 }
 
@@ -30,7 +31,8 @@ intellijPlatform {
         version = project.version.toString()
 
         ideaVersion {
-            sinceBuild = "261"
+            sinceBuild = "263"
+            untilBuild = "263.*"
         }
 
         vendor {
@@ -47,6 +49,7 @@ intellijPlatform {
 
 tasks {
     patchPluginXml {
-        sinceBuild.set("261")
+        sinceBuild.set("263")
+        untilBuild.set("263.*")
     }
 }

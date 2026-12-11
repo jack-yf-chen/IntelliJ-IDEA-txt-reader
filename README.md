@@ -2,13 +2,14 @@
 
 Novel Reader 是一个用于 IntelliJ IDEA 的轻量级本地小说阅读插件，目标是在不离开 IDE 的情况下完成本地小说阅读、章节导航、阅读样式调整和划词查词。
 
-当前版本：`0.11.6`
+当前版本：`0.11.7`
 
 ## 目标环境
 
-- IntelliJ IDEA 2026.1.3
-- IntelliJ Platform 构建分支 `261`
-- JDK / JetBrains Runtime 21
+- IntelliJ IDEA 2026.3.1（兼容构建分支 `263.*`）
+- IntelliJ Platform 构建分支 `263`
+- JDK / JetBrains Runtime 25
+- 已启用 IDEA 自带的 Web Browser (JCEF) 插件
 
 ## 主要功能
 
@@ -140,6 +141,17 @@ Neat Reader 缩放已达上限，cssWidth 压不回目标区间：viewportWidth=
 
 ## 构建
 
+在本机 macOS 上，可以直接使用已安装的 IDEA 2026.3 SDK 离线编译、打包和运行回归检查：
+
+```sh
+python3 scripts/build-idea-2026.py
+python3 scripts/test-idea-2026.py
+```
+
+默认使用 `/Applications/IntelliJ IDEA.app/Contents`；其他安装位置可通过 `IDEA_SDK` 指定。
+安装包为 `build/distributions/Novel-Reader-0.11.7-idea2026.3.zip`，在插件设置中选择「从磁盘安装插件」，直接选择 ZIP 即可。
+旧的 `0.11.6-idea2023.1.1` 安装包限制为 `231.*`，升级 IDEA 后应换装新版。
+
 推荐使用项目自带 Gradle Wrapper：
 
 ```powershell
@@ -158,10 +170,10 @@ gradle buildPlugin
 build/distributions/
 ```
 
-如果在 Windows 上使用 IntelliJ IDEA 自带 JBR 构建，可以参考：
+如果在 Windows 上使用 IntelliJ IDEA 自带 JBR 25 构建，可以参考：
 
 ```powershell
-$env:JAVA_HOME='D:\software\IntelliJ IDEA 2026.1.3\jbr'
+$env:JAVA_HOME='D:\software\IntelliJ IDEA 2026.3.1\jbr'
 $env:Path="$env:JAVA_HOME\bin;$env:Path"
 .\gradlew.bat buildPlugin --no-daemon
 ```

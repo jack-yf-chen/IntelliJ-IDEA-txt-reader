@@ -28,6 +28,10 @@ shutil.copytree(root / 'src/main/resources', classes, dirs_exist_ok=True)
 descriptor = classes / 'META-INF/plugin.xml'
 tree = ET.parse(descriptor)
 plugin = tree.getroot()
+# JCEF was part of the platform in 2023.1; it became a separate bundled plugin in 2026.3.
+for dependency in list(plugin.findall('depends')):
+    if dependency.text == 'com.intellij.modules.jcef':
+        plugin.remove(dependency)
 ET.SubElement(plugin, 'version').text = version
 ET.SubElement(plugin, 'idea-version', {'since-build': '231', 'until-build': '231.*'})
 tree.write(descriptor, encoding='utf-8', xml_declaration=True)

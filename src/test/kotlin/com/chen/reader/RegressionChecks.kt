@@ -11,17 +11,76 @@ import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import java.util.jar.JarFile
 import javax.imageio.ImageIO
 import javax.swing.JList
 import javax.swing.SwingUtilities
 
 /** Standalone checks against the installed SDK; run scripts/test-idea-2023.py. */
-fun main() {
+fun main(args: Array<String>) {
     checkImageGenerations()
     checkImageResizingAndEviction()
     checkSubsampledDecoding()
     SwingUtilities.invokeAndWait { checkCellHitTesting() }
+    checkBookLoading()
+    args.firstOrNull()?.let { checkPluginLinkage(it) }
     println("PASS: stale image completions, width upgrades, negative cache, LRU, subsampled/full images, shelf hit testing")
+}
+
+private fun checkPluginLinkage(jarPath: String) {
+    var count = 0
+    JarFile(jarPath).use { jar ->
+        val entries = jar.entries()
+        while (entries.hasMoreElements()) {
+            val name = entries.nextElement().name
+            if (!name.endsWith(".class")) continue
+            val type = Class.forName(name.removeSuffix(".class").replace('/', '.'), false,
+                ImageDecodeCache::class.java.classLoader)
+            type.declaredMethods
+            type.declaredConstructors
+            type.declaredFields
+            count++
+        }
+    }
+    println("PASS: $count plugin classes linked against the installed SDK")
+}
+
+private fun checkBookLoading() {
+    val dir = Files.createTempDirectory("reader-books-")
+    try {
+        val text = "第一章 开始\n\n这是第一章正文。\n\n第二章 继续\n\n这是第二章正文。"
+        for (encoding in listOf("UTF-8", "GBK")) {
+            val path = dir.resolve("sample-$encoding.txt")
+            Files.write(path, text.toByteArray(charset(encoding)))
+            val book = TxtBookLoader.load(path)
+            check(book.plainText == text && book.chapters.size == 2)
+        }
+        val epub = dir.resolve("sample.epub")
+        ZipOutputStream(Files.newOutputStream(epub)).use { zip ->
+            val files = mapOf(
+                "META-INF/container.xml" to """<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>""",
+                "book.opf" to """<package xmlns="http://www.idpf.org/2007/opf"><manifest><item id="ch" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch"/></spine></package>""",
+                "chapter.xhtml" to """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><h1>第一章</h1><p>测试正文<a epub:type="noteref" href="#fn">1</a></p><aside epub:type="footnote" id="fn"><p>测试脚注</p></aside></body></html>""",
+            )
+            files.forEach { (name, content) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(content.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }
+        val book = EpubBookLoader.load(epub)
+        try {
+            check(book.plainText.contains("测试正文") && book.plainText.contains("测试脚注"))
+            check(book.hotSpots.isNotEmpty())
+        } finally {
+            book.resources.dispose()
+        }
+        check(LocalDictionary.lookup("读") != null && LocalDictionary.lookup("阅读") != null)
+        println("PASS: UTF-8/GBK TXT, EPUB footnotes, bundled dictionary")
+    } finally {
+        Files.list(dir).use { paths -> paths.forEach { Files.deleteIfExists(it) } }
+        Files.deleteIfExists(dir)
+    }
 }
 
 private fun bitmap(width: Int) = BufferedImage(width, 10, BufferedImage.TYPE_INT_RGB)
